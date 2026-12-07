@@ -95,26 +95,9 @@ def build_followup_html(first_name: str, company: str, stage: int) -> str:
         </p>
         """
     elif stage == 2:
-        content_html = f"""
-        <p class="body-text">
-          Thought you might find this interesting. We recently helped a US startup migrate their legacy web-scraping infra to a serverless queue system. It cut their API costs by 55% while doubling their data throughput.
-        </p>
-        <p class="body-text">
-          I wrote up a short 1-page summary showing the architecture and code structure. Let me know if you'd like me to send it over.
-        </p>
-        """
+        content_html = """<p class="body-text">Following up in case a conversation about your engineering priorities would be useful.</p>"""
     elif stage == 3:
-        content_html = f"""
-        <p class="body-text">
-          Checking in once more. A lot of US startups and digital agencies we partner with use us as their white-label engineering team.
-        </p>
-        <p class="body-text">
-          They handle client-facing product management, and we do the actual building in Python and React. They get to charge US agency rates, while paying India dev rates.
-        </p>
-        <p class="body-text">
-          If you have any upcoming MVPs or backlog features you want to get shipped quickly, we can spin up a dedicated dev for you in 48 hours.
-        </p>
-        """
+        content_html = """<p class="body-text">Checking in once more. Would you be open to discussing your current development needs?</p>"""
     elif stage == 4:
         content_html = f"""
         <p class="body-text">
@@ -205,9 +188,9 @@ def build_followup_plain(first_name: str, company: str, stage: int) -> str:
     if stage == 1:
         body = "Just wanted to float this back to the top of your inbox in case you've been swamped.\n\nWould love to see if you have any engineering capacity gaps we can help cover this month."
     elif stage == 2:
-        body = "Thought you might find this interesting. We recently helped a US startup migrate their legacy web-scraping infra to a serverless queue system. It cut their API costs by 55% while doubling their data throughput.\n\nI wrote up a short 1-page summary showing the architecture and code structure. Let me know if you'd like me to send it over."
+        body = "Following up in case a conversation about your engineering priorities would be useful."
     elif stage == 3:
-        body = "Checking in once more. A lot of US startups and digital agencies we partner with use us as their white-label engineering team.\n\nThey handle client-facing product management, and we do the actual building. They charge US agency rates while paying India rates.\n\nIf you have any upcoming MVPs or backlog features you want to get shipped quickly, we can spin up a dedicated dev for you in 48 hours."
+        body = "Checking in once more. Would you be open to discussing your current development needs?"
     elif stage == 4:
         body = f"I assume you're either fully sorted for engineering or the timing isn't right. I won't email you again.\n\nIf you ever want to chat about dev or AI resourcing in the future, you can always grab a slot here: {CALENDLY_LINK}\n\nOtherwise, wish you and {company} all the best."
     else:
@@ -236,9 +219,6 @@ def send_followup_email(
     msg["To"] = recipient_email
     msg["Subject"] = subject
     msg["Reply-To"] = sender_email
-
-    # Add custom header to aid threading if client supports it
-    msg["Subject"] = subject
 
     plain_body = build_followup_plain(first_name, company, stage)
     html_body = build_followup_html(first_name, company, stage)

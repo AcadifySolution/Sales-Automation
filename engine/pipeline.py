@@ -84,7 +84,7 @@ log = logging.getLogger("nexus-pipeline")
 
 LEADS_FILE      = ROOT / "data" / "leads.csv"
 REPORT_FILE     = ROOT / "data" / "pipeline_report.csv"
-CLAUDE_MODEL    = "claude-3-5-sonnet-20241022"
+CLAUDE_MODEL    = "claude-sonnet-4-6"
 MAX_TOKENS      = 200
 RATE_LIMIT_WAIT = 2       # seconds between Claude calls (respect rate limits)
 MAX_RETRIES     = 3       # max retries on transient errors
@@ -255,6 +255,7 @@ def build_system_prompt() -> str:
         "- Do NOT mention 'AI' or 'machine learning' explicitly unless the prospect is in that field. "
         "- Reference something specific about their role or company type organically. "
         "- Match the energy of someone who genuinely understands their world. "
+        "- Use only supplied facts, do not invent outcomes or customer claims. "
         "- Output ONLY the one sentence. No subject line. No greeting. No explanation."
     )
 
@@ -282,7 +283,7 @@ def call_claude_with_retry(client: anthropic.Anthropic, lead: dict) -> Optional[
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             response = client.messages.create(
-                model=CLAUDE_MODEL,
+                model=os.getenv("ANTHROPIC_MODEL", CLAUDE_MODEL),
                 max_tokens=MAX_TOKENS,
                 system=build_system_prompt(),
                 messages=[
@@ -559,8 +560,7 @@ def build_html_email(first_name: str, pitch: str) -> str:
       <p class="body-text">
         I run a small, focused team that builds <strong>custom AI systems and data 
         pipelines</strong> for companies that are serious about operational efficiency. 
-        We've shipped everything from internal automation tools to production ML infrastructure 
-        — typically in 4–8 weeks, not 6 months.
+        I would be glad to learn about your current priorities.
       </p>
 
       <p class="body-text">
@@ -575,7 +575,7 @@ def build_html_email(first_name: str, pitch: str) -> str:
       </div>
 
       <p class="body-text">
-        Either way, happy to share some of our recent case studies if useful.
+        Please let me know if a conversation would be useful.
       </p>
 
       <hr class="divider" />
@@ -588,8 +588,7 @@ def build_html_email(first_name: str, pitch: str) -> str:
     </div>
 
     <div class="footer">
-      You received this because we believe there's a genuine fit. No tricks, no sequences.
-      Just a founder reaching out directly.
+      This message is a draft and must be reviewed before sending.
     </div>
   </div>
 </body>
@@ -603,7 +602,7 @@ def build_plain_email(first_name: str, pitch: str) -> str:
 {pitch}
 
 I run a small, focused team that builds custom AI systems and data pipelines for companies 
-serious about operational efficiency. We ship in 4–8 weeks, not 6 months.
+and would be glad to learn about your current priorities.
 
 No pitch deck, no pressure — just a 15-min call to see if there's a fit.
 

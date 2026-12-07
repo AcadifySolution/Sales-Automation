@@ -1,35 +1,28 @@
 # Contributing
 
-Thank you for improving NEXUS Sales Automation.
+This project includes integrations that can send messages, publish content and modify CRM records. Use synthetic fixtures and stubbed network/SMTP clients when developing and reviewing; do not test against real recipients or provider accounts without the appropriate authorization.
 
-## Development workflow
+## Setup and checks
 
-1. Create a short-lived branch.
-2. Make a focused change.
-3. Run the available checks locally.
-4. Use dry-run mode for workflow changes that can trigger external side effects.
-5. Update documentation when behavior or configuration changes.
-6. Open a focused pull request with verification details.
+Use Python 3.11 or newer and work from the repository root:
 
-## Engineering expectations
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+python -m compileall -q app.py run.py engine
+python run.py --dry-run
+```
 
-- Keep secrets out of source control.
-- Prefer small, testable functions.
-- Preserve clear separation between discovery, enrichment, outreach, CRM sync, social publishing, and dashboard concerns.
-- Add safeguards before adding new external side effects.
-- Make retries bounded and avoid duplicate sends or duplicate CRM writes.
-- Do not fabricate lead or customer information in AI-generated content.
+The preview reads synthetic `data/leads.csv`, makes no external requests and does not modify files. Use `python run.py --dry-run --leads data/leads.local.csv` to inspect another local CSV; that override applies to preview only. Never commit real lead data, `.env`, output, provider responses or secrets. Current and historical handling of the former tracked lead file is described in the [system guide](NEXUS_SYSTEM_GUIDE.md#preview-first).
 
-## Pull requests
+## Making a change
 
-Describe:
+1. Start a focused branch from the current default branch and preserve unrelated work.
+2. Describe the behavior, authorization boundary and side effects. Make live operations explicit and keep preview paths side-effect free.
+3. Add meaningful regression tests for the change, including failure paths and absence of external calls where applicable. Stub provider, email and social APIs.
+4. Update the README, system guide and example configuration when commands, data paths or integrations change.
+5. Open a focused pull request with the exact checks run, skipped checks, migration impact and whether any live provider was exercised. Do not describe mock tests as live integration proof.
 
-- what changed
-- why it changed
-- how it was verified
-- whether integrations or environment variables changed
-- whether the change can send external communications or modify CRM/social data
-
-## Documentation
-
-Update `README.md` or `NEXUS_SYSTEM_GUIDE.md` when commands, architecture, integrations, or operational behavior changes.
+Generated outreach and marketing content must not invent customer details, relationships, outcomes, metrics or testimonials. Report security concerns privately using [SECURITY.md](SECURITY.md); do not publish sensitive lead records or credential-bearing logs in issues.

@@ -11,15 +11,54 @@ import csv
 import json
 import subprocess
 import threading
+import secrets
+import signal
+from urllib.parse import urlsplit
 from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Any, Optional, Tuple
 
-from flask import Flask, jsonify, request, render_template, send_from_directory
+from flask import Flask, jsonify, request, render_template, session
 
 ROOT = Path(__file__).parent.resolve()
 
 app = Flask(__name__, template_folder=str(ROOT / "templates"), static_folder=str(ROOT / "static"))
+app.secret_key = secrets.token_bytes(32)  # Local session tokens reset whenever the server restarts.
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict", MAX_CONTENT_LENGTH=64 * 1024)
+
+CONFIG_KEYS = {
+    "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "HUBSPOT_ACCESS_TOKEN", "SENDER_EMAIL", "EMAIL_APP_PASSWORD",
+    "SENDER_NAME", "HUNTER_API_KEY", "PRODUCTHUNT_CLIENT_ID", "PRODUCTHUNT_CLIENT_SECRET",
+    "LINKEDIN_ACCESS_TOKEN", "LINKEDIN_ORGANIZATION_ID", "FACEBOOK_PAGE_ACCESS_TOKEN",
+    "FACEBOOK_PAGE_ID", "COMPANY_NAME", "CALENDLY_LINK",
+}
+
+
+@app.before_request
+def protect_local_dashboard():
+    """Localhost-only dashboard; reject DNS rebinding and cross-origin state changes."""
+    try:
+        host = urlsplit("http://" + request.host)
+        hostname = host.hostname
+    except ValueError:
+        return jsonify({"error": "Invalid host"}), 403
+    if hostname not in {"localhost", "127.0.0.1", "::1"} or host.username or host.password:
+        return jsonify({"error": "Localhost access required"}), 403
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("Origin", "")
+        token = request.headers.get("X-CSRF-Token", "")
+        expected = session.get("csrf_token", "")
+        if origin != request.host_url.rstrip("/") or not expected or not secrets.compare_digest(token, expected):
+            return jsonify({"error": "Invalid request origin or session token"}), 403
+
+
+@app.after_request
+def protect_response(response):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
 
 # Global process management
 process_lock = threading.Lock()
@@ -50,9 +89,7 @@ def is_sensitive_key(key: str) -> bool:
 def mask_value(key: str, val: str) -> str:
     """Masks secret values so they aren't fully exposed in the web browser."""
     if is_sensitive_key(key):
-        if not val or "PLACEHOLDER" in val:
-            return val
-        return "********"
+        return "********" if val else ""
     return val
 
 def read_env_file() -> Tuple[List[str], Dict[str, str]]:
@@ -106,7 +143,10 @@ def write_env_file(new_values: Dict[str, str]) -> None:
                 new_val = current_values.get(key, "PLACEHOLDER_DO_NOT_RUN")
             new_lines.append(f"{key}={new_val}\n")
             
-    with open(env_path, "w", encoding="utf-8") as f:
+    descriptor = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as f:
+        if hasattr(os, "fchmod"):
+            os.fchmod(f.fileno(), 0o600)
         f.writelines(new_lines)
 
 def monitor_process(proc: subprocess.Popen, action: str):
@@ -140,15 +180,16 @@ def run_command_in_background(args_list: List[str], action: str) -> Tuple[bool, 
             return False, f"Failed to initialize log file: {str(e)}"
             
         try:
-            log_file = open(log_path, "a", encoding="utf-8")
-            
-            proc = subprocess.Popen(
-                args_list,
-                stdout=log_file,
-                stderr=subprocess.STDOUT,
-                cwd=str(ROOT),
-                text=True
-            )
+            # The child inherits the descriptor; the dashboard must close its copy.
+            with open(log_path, "a", encoding="utf-8") as log_file:
+                proc = subprocess.Popen(
+                    args_list,
+                    stdout=log_file,
+                    stderr=subprocess.STDOUT,
+                    cwd=str(ROOT),
+                    text=True,
+                    start_new_session=(os.name == "posix"),
+                )
             
             current_process = proc
             process_status = "running"
@@ -169,7 +210,8 @@ def run_command_in_background(args_list: List[str], action: str) -> Tuple[bool, 
 @app.route("/")
 def home():
     """Renders the main dashboard page."""
-    return render_template("index.html")
+    token = session.setdefault("csrf_token", secrets.token_urlsafe(32))
+    return render_template("index.html", csrf_token=token)
 
 @app.route("/api/stats", methods=["GET"])
 def get_stats():
@@ -258,7 +300,7 @@ def get_config():
     """Returns current environment config variables masked safely."""
     try:
         _, env_dict = read_env_file()
-        masked_dict = {k: mask_value(k, v) for k, v in env_dict.items()}
+        masked_dict = {k: mask_value(k, v) for k, v in env_dict.items() if k in CONFIG_KEYS}
         return jsonify(masked_dict)
     except Exception as e:
         return jsonify({"error": f"Failed to read configuration: {str(e)}"}), 500
@@ -271,6 +313,12 @@ def post_config():
         if not req_data or not isinstance(req_data, dict):
             return jsonify({"error": "Invalid request payload"}), 400
         
+        if any(
+            key not in CONFIG_KEYS or not isinstance(value, str)
+            or len(value) > 4096 or any(c in value for c in "\r\n\x00")
+            for key, value in req_data.items()
+        ):
+            return jsonify({"error": "Unsupported configuration key or value"}), 400
         write_env_file(req_data)
         return jsonify({"status": "success", "message": "Configuration saved successfully."})
     except Exception as e:
@@ -319,13 +367,13 @@ def post_run(action):
     
     # Map actions to execution commands
     action_commands = {
-        "scrape": [python_exec, str(ROOT / "run.py"), "--scrape-only"],
-        "pipeline": [python_exec, str(ROOT / "run.py"), "--pipeline-only"],
-        "social": [python_exec, str(ROOT / "run.py"), "--social-only"],
-        "followup": [python_exec, str(ROOT / "run.py"), "--followup-only"],
-        "calendar": [python_exec, str(ROOT / "run.py"), "--generate"],
-        "clutch": [python_exec, str(ROOT / "run.py"), "--clutch"],
-        "full": [python_exec, str(ROOT / "run.py")],
+        "scrape": [python_exec, str(ROOT / "run.py"), "--live", "--scrape-only"],
+        "pipeline": [python_exec, str(ROOT / "run.py"), "--live", "--pipeline-only"],
+        "social": [python_exec, str(ROOT / "run.py"), "--live", "--social-only"],
+        "followup": [python_exec, str(ROOT / "run.py"), "--live", "--followup-only"],
+        "calendar": [python_exec, str(ROOT / "run.py"), "--live", "--generate"],
+        "clutch": [python_exec, str(ROOT / "run.py"), "--live", "--clutch"],
+        "full": [python_exec, str(ROOT / "run.py"), "--live"],
         "dry_run": [python_exec, str(ROOT / "run.py"), "--dry-run"]
     }
     
@@ -348,26 +396,34 @@ def kill_run():
         if current_process is None:
             return jsonify({"status": "error", "message": "No process is currently running."}), 400
         
+        if os.name != "posix":
+            return jsonify({"status": "error", "message": "Stopping a process tree is not supported on this platform."}), 501
+        proc = current_process
         try:
-            current_process.terminate()
             try:
-                current_process.wait(timeout=2)
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
-                current_process.kill()
-            
+                pass
+            # A child may ignore SIGTERM or outlive the runner. Stop the whole group.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=2)
             process_status = "failed"
             current_process = None
             process_action = None
-            
-            # Log termination to master gui run log
             log_path = ROOT / "logs" / "gui_run.log"
             if log_path.exists():
                 with open(log_path, "a", encoding="utf-8") as f:
                     f.write("\n\n=== EXECUTION TERMINATED BY USER ===\n")
-                    
-            return jsonify({"status": "success", "message": "Process terminated successfully."})
-        except Exception as e:
-            return jsonify({"status": "error", "message": f"Failed to terminate process: {str(e)}"}), 500
+            return jsonify({"status": "success", "message": "Termination signaled to the process group; runner exited."})
+        except (OSError, subprocess.TimeoutExpired):
+            return jsonify({"status": "error", "message": "Unable to confirm runner termination."}), 500
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--check-only":

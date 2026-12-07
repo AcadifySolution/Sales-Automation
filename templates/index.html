@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="csrf-token" content="{{ csrf_token }}">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>NEXUS | Sales Automation Suite</title>
   <!-- Google Fonts -->
@@ -1144,6 +1145,16 @@
   </div>
 
   <script>
+    // Data from lead sources and settings is untrusted.
+    const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
+    const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[char]));
+    function safeWebsite(value) {
+      try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) ? url.href : null; }
+      catch { return null; }
+    }
+    let displayedLeads = [];
     // Tab State Management
     let currentTab = 'overview';
     let currentLogModule = 'gui';
@@ -1257,7 +1268,8 @@
     // Spawn execution process
     async function runProcess(action) {
       try {
-        const resp = await fetch(`/api/run/${action}`, { method: 'POST' });
+        if (action !== 'dry_run' && !confirm('This action can access external services and send or publish content. Continue?')) return;
+        const resp = await fetch(`/api/run/${action}`, { method: 'POST', headers: { 'X-CSRF-Token': csrfToken } });
         const res = await resp.json();
         
         if (resp.ok) {
@@ -1280,7 +1292,7 @@
     async function killActiveProcess() {
       if (!confirm('Are you sure you want to stop the active process pipeline immediately?')) return;
       try {
-        const resp = await fetch('/api/run/kill', { method: 'POST' });
+        const resp = await fetch('/api/run/kill', { method: 'POST', headers: { 'X-CSRF-Token': csrfToken } });
         const res = await resp.json();
         if (resp.ok) {
           alert(res.message);
@@ -1313,6 +1325,7 @@
         return;
       }
 
+      displayedLeads = data;
       tbody.innerHTML = data.map((lead, idx) => {
         const score = parseInt(lead['ICP Score']) || 0;
         let scoreClass = 'score-low';
@@ -1323,12 +1336,12 @@
         
         return `
           <tr>
-            <td><strong>${name}</strong></td>
-            <td>${lead['Company'] || '-'}</td>
-            <td>${lead['Job Title'] || '-'}</td>
-            <td>${lead['Email'] || '<span style="color:var(--danger)">Missing</span>'}</td>
+            <td><strong>${escapeHTML(name)}</strong></td>
+            <td>${escapeHTML(lead['Company'] || '-')}</td>
+            <td>${escapeHTML(lead['Job Title'] || '-')}</td>
+            <td>${escapeHTML(lead['Email'] || 'Missing')}</td>
             <td><span class="icp-score-pill ${scoreClass}">${score}</span></td>
-            <td><span class="badge badge-purple">${lead['Source'] || 'Generic'}</span></td>
+            <td><span class="badge badge-purple">${escapeHTML(lead['Source'] || 'Generic')}</span></td>
             <td>
               <button class="btn btn-secondary btn-sm" onclick="showLeadDetails(${idx})">View</button>
             </td>
@@ -1340,7 +1353,7 @@
     function filterLeads() {
       const query = document.getElementById('search-leads-box').value.toLowerCase();
       const filtered = leadsData.filter(lead => {
-        const name = `${lead['First Name']} ${lead['Last Name']}`.toLowerCase();
+        const name = `${lead['First Name'] || ''} ${lead['Last Name'] || ''}`.toLowerCase();
         return name.includes(query) || 
                (lead['Company'] && lead['Company'].toLowerCase().includes(query)) ||
                (lead['Email'] && lead['Email'].toLowerCase().includes(query)) ||
@@ -1351,27 +1364,29 @@
     }
 
     function showLeadDetails(index) {
-      const lead = leadsData[index];
+      const lead = displayedLeads[index];
+      if (!lead) return;
       document.getElementById('modal-lead-name').innerText = [lead['First Name'], lead['Last Name']].filter(Boolean).join(' ') || 'Prospect Details';
       
-      const emailValue = lead['Email'] ? `<a href="mailto:${lead['Email']}" style="color: var(--primary)">${lead['Email']}</a>` : '<span style="color:var(--danger)">None</span>';
-      const webValue = lead['Website'] ? `<a href="${lead['Website']}" target="_blank" style="color: var(--secondary)">${lead['Website']}</a>` : 'None';
+      const emailValue = lead['Email'] ? escapeHTML(lead['Email']) : '<span style="color:var(--danger)">None</span>';
+      const website = safeWebsite(lead['Website']);
+      const webValue = website ? `<a href="${escapeHTML(website)}" target="_blank" rel="noopener noreferrer" style="color: var(--secondary)">${escapeHTML(lead['Website'])}</a>` : escapeHTML(lead['Website'] || 'None');
       
       const body = `
         <div class="flex-column gap-15">
-          <div><strong>Company:</strong> ${lead['Company'] || '-'} (${lead['Company Type'] || '-'})</div>
-          <div><strong>Job Title:</strong> ${lead['Job Title'] || '-'}</div>
+          <div><strong>Company:</strong> ${escapeHTML(lead['Company'] || '-')} (${escapeHTML(lead['Company Type'] || '-')})</div>
+          <div><strong>Job Title:</strong> ${escapeHTML(lead['Job Title'] || '-')}</div>
           <div><strong>Email:</strong> ${emailValue}</div>
           <div><strong>Website:</strong> ${webValue}</div>
-          <div><strong>Location:</strong> ${lead['Location'] || '-'}</div>
-          <div><strong>Company Size:</strong> ${lead['Company Size'] || '-'} employees</div>
-          <div><strong>Industry:</strong> ${lead['Industry'] || '-'}</div>
-          <div><strong>ICP Scoring:</strong> ${lead['ICP Score'] || 0}/100</div>
-          <div><strong>Data Source:</strong> ${lead['Source'] || '-'}</div>
+          <div><strong>Location:</strong> ${escapeHTML(lead['Location'] || '-')}</div>
+          <div><strong>Company Size:</strong> ${escapeHTML(lead['Company Size'] || '-')} employees</div>
+          <div><strong>Industry:</strong> ${escapeHTML(lead['Industry'] || '-')}</div>
+          <div><strong>ICP Scoring:</strong> ${escapeHTML(lead['ICP Score'] || 0)}/100</div>
+          <div><strong>Data Source:</strong> ${escapeHTML(lead['Source'] || '-')}</div>
           <div style="border-top:1px solid rgba(255,255,255,0.05); padding-top:15px; margin-top:5px;">
             <strong>System Notes / Raw Text Scraped:</strong>
             <p style="margin-top:8px; line-height: 1.5; font-size:13px; color: var(--text); font-style: italic;">
-              "${lead['Notes'] || 'No notes collected'}"
+              "${escapeHTML(lead['Notes'] || 'No notes collected')}"
             </p>
           </div>
         </div>
@@ -1406,14 +1421,14 @@
 
           return `
             <tr>
-              <td><span class="badge ${platformBadge}">${post['Platform']}</span></td>
-              <td><strong>${post['Date']}</strong></td>
-              <td>${post['Day'] || '-'}</td>
-              <td><span style="font-weight: 500">${post['Pillar'] || '-'}</span></td>
-              <td style="max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${post['Post Content'] || ''}">
-                ${post['Post Content'] || '-'}
+              <td><span class="badge ${platformBadge}">${escapeHTML(post['Platform'])}</span></td>
+              <td><strong>${escapeHTML(post['Date'])}</strong></td>
+              <td>${escapeHTML(post['Day'] || '-')}</td>
+              <td><span style="font-weight: 500">${escapeHTML(post['Pillar'] || '-')}</span></td>
+              <td style="max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${escapeHTML(post['Post Content'] || '')}">
+                ${escapeHTML(post['Post Content'] || '-')}
               </td>
-              <td><span class="badge ${statusBadge}">${post['Status'] || 'Scheduled'}</span></td>
+              <td><span class="badge ${statusBadge}">${escapeHTML(post['Status'] || 'Scheduled')}</span></td>
             </tr>
           `;
         }).join('');
@@ -1489,14 +1504,14 @@
           if (isSecret) {
             inputHtml = `
               <div class="input-wrapper">
-                <input type="password" class="form-control" name="${key}" value="${val}" data-secret="true">
+                <input type="password" class="form-control" name="${escapeHTML(key)}" value="${escapeHTML(val)}" data-secret="true">
                 <button type="button" class="eye-btn" onclick="togglePasswordVisibility(this)">
                   <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="16" height="16" stroke-width="2"><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
                 </button>
               </div>
             `;
           } else {
-            inputHtml = `<input type="text" class="form-control" name="${key}" value="${val}">`;
+            inputHtml = `<input type="text" class="form-control" name="${escapeHTML(key)}" value="${escapeHTML(val)}">`;
           }
           
           // Nicer formatting for labels
@@ -1504,7 +1519,7 @@
           
           return `
             <div class="form-group">
-              <label>${cleanLabel}</label>
+              <label>${escapeHTML(cleanLabel)}</label>
               ${inputHtml}
             </div>
           `;
@@ -1542,7 +1557,8 @@
         const resp = await fetch('/api/config', {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfToken
           },
           body: JSON.stringify(payload)
         });

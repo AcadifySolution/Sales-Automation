@@ -19,9 +19,9 @@ ENV/
 # Logs and runtime output
 *.log
 logs/
-data/content_calendar.csv
-data/pipeline_report.csv
-data/followup_tracker.csv
+# Lead lists and generated reports; the checked-in leads.csv is synthetic only.
+data/*.csv
+!data/leads.csv
 pipeline_output.log
 
 # Generated content

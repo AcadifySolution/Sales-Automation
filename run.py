@@ -1,138 +1,113 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-================================================================================
-  NEXUS MASTER RUNNER  |  One Command to Run the Entire Engine
-  Run: python3 run.py
-================================================================================
+"""Run a local preview by default; external workflows require --live.
 
-  EXECUTION ORDER:
-  1. Scrape fresh US startup leads  (lead_scraper.py)
-  2. Enrich + score + save leads.csv
-  3. Run outreach pipeline           (pipeline.py)
-  4. Publish today's social posts    (social_manager.py)
-
-  OPTIONAL FLAGS:
-  --scrape-only    Only run lead scraping
-  --pipeline-only  Only run email pipeline (uses existing leads.csv)
-  --social-only    Only run social media posting
-  --generate       Generate 30-day content calendar (one-time setup)
-  --clutch         Generate Clutch profile content (one-time setup)
-  --dry-run        Preview without sending emails or posting
-================================================================================
+The preview reads CSV files only. It does not scrape, contact providers, send mail,
+post content or update local state. It displays aggregate counts, not messages.
 """
 
-import sys
 import argparse
+import csv
 import subprocess
-import time
-from datetime import datetime
+import sys
 from pathlib import Path
-from typing import Optional, List
+from typing import List, Optional
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).resolve().parent
 
 
 def get_python() -> str:
-    """
-    Prefer the project venv interpreter so all packages resolve correctly.
-    Falls back to current sys.executable if venv doesn't exist.
-    """
-    venv_py = ROOT / "venv" / "bin" / "python3"
-    if venv_py.exists():
-        return str(venv_py)
+    """Use the interpreter running this command and its installed dependencies."""
     return sys.executable
 
 
 def run_module(module_file: str, extra_args: Optional[List[str]] = None) -> bool:
-    """Run a python module as subprocess, stream output."""
-    cmd = [get_python(), str(ROOT / module_file)] + (extra_args or [])
-    print(f"\n{'─' * 60}")
-    print(f"  ▶  Running: {module_file}")
-    print(f"{'─' * 60}\n")
-
-    result = subprocess.run(cmd, cwd=str(ROOT))
-    return result.returncode == 0
-
-
-def print_banner():
-    print("\n" + "═" * 62)
-    print("  ⚡  NEXUS SALES ENGINE  ·  MASTER RUNNER")
-    print(f"  📅  {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    print("  🌏  India Dev Company → US Startup Outreach")
-    print("═" * 62)
+    """Run one explicitly selected live workflow and propagate process failure."""
+    cmd = [get_python(), str(ROOT / module_file), *(extra_args or [])]
+    print(f"Running {module_file}", flush=True)
+    try:
+        return subprocess.run(cmd, cwd=str(ROOT), check=False).returncode == 0
+    except OSError as exc:
+        print(f"Unable to start {module_file}: {exc}", file=sys.stderr)
+        return False
 
 
-def main():
-    parser = argparse.ArgumentParser(description="NEXUS Master Runner")
-    parser.add_argument("--scrape-only",    action="store_true")
-    parser.add_argument("--pipeline-only",  action="store_true")
-    parser.add_argument("--social-only",    action="store_true")
-    parser.add_argument("--followup-only",  action="store_true")
-    parser.add_argument("--generate",       action="store_true",
-                        help="Generate 30-day content calendar (one-time)")
-    parser.add_argument("--clutch",         action="store_true",
-                        help="Generate Clutch profile content (one-time)")
-    parser.add_argument("--dry-run",        action="store_true")
-    parser.add_argument("--schedule",       action="store_true",
-                        help="Start daily auto-scheduler for social posts")
-    args = parser.parse_args()
+def _count_rows(path: Path) -> Optional[int]:
+    """Count local CSV rows without writing or contacting a service."""
+    if not path.exists():
+        return None
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        if not reader.fieldnames:
+            raise ValueError("CSV has no header")
+        return sum(1 for _ in reader)
 
-    print_banner()
 
-    # ── One-time setup commands ──
-    if args.generate:
-        social_args = ["--generate"]
-        if args.dry_run:
-            social_args.append("--dry-run")
-        run_module("engine/social_manager.py", social_args)
-        print("\n✅  Content calendar generated. Review content_calendar.csv")
-        return
+def preview(mode: str, leads: Path) -> int:
+    """Display only local input counts and planned actions; never execute them."""
+    print("OFFLINE PREVIEW: no provider calls, emails, posts, or file writes")
+    print(f"Selected workflow: {mode}")
+    if mode in {"full", "pipeline"}:
+        try:
+            count = _count_rows(leads)
+        except (OSError, UnicodeError, csv.Error, ValueError) as exc:
+            print(f"Cannot read leads CSV: {exc}", file=sys.stderr)
+            return 1
+        if count is None:
+            print("Leads CSV not found; add a local CSV to preview input counts.")
+        else:
+            print(f"Local lead rows: {count} (not validated or contacted)")
+    print("No messages generated and no delivery, CRM or publishing attempted.")
+    return 0
 
-    if args.clutch:
-        run_module("engine/social_manager.py", ["--clutch"])
-        print("\n✅  Clutch content generated. Review content/ folder")
-        return
 
-    if args.schedule:
-        social_args = ["--schedule"]
-        if args.dry_run:
-            social_args.append("--dry-run")
-        run_module("engine/social_manager.py", social_args)
-        return
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Sales workflow runner")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--scrape-only", action="store_true", help="Select lead scraping")
+    action.add_argument("--pipeline-only", action="store_true", help="Select outreach pipeline")
+    action.add_argument("--social-only", action="store_true", help="Select today's social posts")
+    action.add_argument("--followup-only", action="store_true", help="Select follow-up emails")
+    action.add_argument("--generate", action="store_true", help="Select calendar generation")
+    action.add_argument("--clutch", action="store_true", help="Select Clutch draft generation")
+    action.add_argument("--schedule", action="store_true", help="Select social scheduler")
+    execution = parser.add_mutually_exclusive_group()
+    execution.add_argument("--dry-run", action="store_true", help="Offline read-only preview (default)")
+    execution.add_argument("--live", action="store_true", help="Run selected real workflows")
+    parser.add_argument("--leads", type=Path, default=None,
+                        help="Local CSV to inspect in preview only (default: data/leads.csv)")
+    args = parser.parse_args(argv)
+    if args.live and args.leads is not None:
+        parser.error("--leads is only available in offline preview; live paths are configured by each engine")
 
-    if args.followup_only:
-        run_module("engine/followup_engine.py", [])
-        print("\n✅  Follow-up drips processed.")
-        return
+    modes = {
+        "scrape_only": "scrape", "pipeline_only": "pipeline", "social_only": "social",
+        "followup_only": "followup", "generate": "generate", "clutch": "clutch",
+        "schedule": "schedule",
+    }
+    mode = next((value for flag, value in modes.items() if getattr(args, flag)), "full")
+    if not args.live:
+        return preview(mode, args.leads if args.leads is not None else ROOT / "data" / "leads.csv")
 
-    # ── Full pipeline run ──
-    steps = []
-
-    if not args.pipeline_only and not args.social_only and not args.followup_only:
-        steps.append(("🔭  Step 1/4: Lead Scraping",   "engine/lead_scraper.py",   []))
-    if not args.scrape_only and not args.social_only and not args.followup_only:
-        steps.append(("📧  Step 2/4: Outreach Pipeline", "engine/pipeline.py",       []))
-    if not args.scrape_only and not args.pipeline_only and not args.followup_only:
-        social_args = ["--publish-today"]
-        if args.dry_run:
-            social_args.append("--dry-run")
-        steps.append(("📱  Step 3/4: Social Publishing",  "engine/social_manager.py", social_args))
-    if not args.scrape_only and not args.pipeline_only and not args.social_only:
-        steps.append(("🔁  Step 4/4: Follow-up Drips",    "engine/followup_engine.py", []))
-
-    for label, module, extra in steps:
-        print(f"\n  {label}")
-        success = run_module(module, extra)
-        if not success:
-            print(f"\n  ⚠️   {module} exited with errors — continuing to next step")
-        time.sleep(1)
-
-    print("\n" + "═" * 62)
-    print("  🏁  ALL STEPS COMPLETE")
-    print("  📄  Check: data/leads.csv · data/pipeline_report.csv · data/followup_tracker.csv · logs/pipeline.log")
-    print("═" * 62 + "\n")
+    commands = {
+        "scrape": [("engine/lead_scraper.py", [])],
+        "pipeline": [("engine/pipeline.py", [])],
+        "social": [("engine/social_manager.py", ["--publish-today"])],
+        "followup": [("engine/followup_engine.py", [])],
+        "generate": [("engine/social_manager.py", ["--generate"])],
+        "clutch": [("engine/social_manager.py", ["--clutch"])],
+        "schedule": [("engine/social_manager.py", ["--schedule"])],
+        "full": [("engine/lead_scraper.py", []), ("engine/pipeline.py", []),
+                 ("engine/social_manager.py", ["--publish-today"]),
+                 ("engine/followup_engine.py", [])],
+    }
+    print("LIVE MODE: selected workflows can contact external services and modify data.", flush=True)
+    for module, extra in commands[mode]:
+        if not run_module(module, extra):
+            print(f"Workflow stopped after {module} failed; later steps were not run.", file=sys.stderr)
+            return 1
+    print("Selected workflows completed. Inspect their reports for per-item results.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

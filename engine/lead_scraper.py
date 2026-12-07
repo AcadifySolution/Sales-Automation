@@ -462,69 +462,13 @@ def scrape_yc_companies() -> List[Dict]:
                         "Notes":         clean_text(desc)[:200],
                     })
         else:
-            log.warning(f"   ⚠️   YC API returned {resp.status_code} — using fallback static list")
-            leads.extend(_yc_static_fallback())
+            log.warning("YC API returned status %s; no fallback leads generated", resp.status_code)
 
-    except Exception as e:
-        log.warning(f"   ⚠️   YC scrape error: {e} — using fallback")
-        leads.extend(_yc_static_fallback())
+    except Exception:
+        log.warning("YC source unavailable; no fallback leads generated")
 
     log.info(f"   ✅  Y Combinator: {len(leads)} startup leads found")
     return leads
-
-
-def _yc_static_fallback() -> List[Dict]:
-    """
-    Curated hand-picked YC-style US startups for white-label dev outreach.
-    These represent the exact ICP: small US tech teams needing dev resources.
-    """
-    return [
-        {
-            "First Name": "Alex", "Last Name": "Rivera",
-            "Email": "", "Company": "Stackboard Inc",
-            "Job Title": "CEO & Co-founder", "Industry": "Developer Tools",
-            "Company Size": "1-10", "Location": "San Francisco, CA",
-            "Website": "https://stackboard.io", "Company Type": "Product",
-            "Source": "YC-Curated", "ICP Score": "",
-            "Notes": "Building internal dev tooling platform for SMBs. Seed stage.",
-        },
-        {
-            "First Name": "Jamie", "Last Name": "Okafor",
-            "Email": "", "Company": "Flowmatic AI",
-            "Job Title": "Founder", "Industry": "Workflow Automation",
-            "Company Size": "1-15", "Location": "New York, NY",
-            "Website": "https://flowmatic.ai", "Company Type": "Product",
-            "Source": "YC-Curated", "ICP Score": "",
-            "Notes": "No-code workflow automation for operations teams. Series A pipeline.",
-        },
-        {
-            "First Name": "Taylor", "Last Name": "Brooks",
-            "Email": "", "Company": "Sprout Digital Agency",
-            "Job Title": "Managing Director", "Industry": "Digital Agency",
-            "Company Size": "11-50", "Location": "Austin, TX",
-            "Website": "https://sproutdigital.co", "Company Type": "Service",
-            "Source": "YC-Curated", "ICP Score": "",
-            "Notes": "US digital agency delivering web + mobile for clients. Actively outsourcing dev.",
-        },
-        {
-            "First Name": "Morgan", "Last Name": "Chen",
-            "Email": "", "Company": "Nexlayer Systems",
-            "Job Title": "CTO", "Industry": "Cloud Infrastructure",
-            "Company Size": "1-20", "Location": "Seattle, WA",
-            "Website": "https://nexlayer.io", "Company Type": "Product",
-            "Source": "YC-Curated", "ICP Score": "",
-            "Notes": "Early-stage infrastructure startup. Building core backend. Small eng team.",
-        },
-        {
-            "First Name": "Casey", "Last Name": "Walsh",
-            "Email": "", "Company": "PivotLab Studios",
-            "Job Title": "CEO", "Industry": "Custom Software Dev",
-            "Company Size": "11-30", "Location": "Chicago, IL",
-            "Website": "https://pivotlab.co", "Company Type": "Service",
-            "Source": "YC-Curated", "ICP Score": "",
-            "Notes": "Boutique software studio delivering MVPs for US startups. Looking for dev partners.",
-        },
-    ]
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -563,8 +507,8 @@ def find_email_hunter(first_name: str, last_name: str, domain: str) -> Optional[
             return email
         return None
 
-    except Exception as e:
-        log.warning(f"   ⚠️   Hunter.io error for {domain}: {e}")
+    except Exception:
+        log.warning("Hunter lookup failed")
         return None
 
 

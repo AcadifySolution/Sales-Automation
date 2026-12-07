@@ -1,214 +1,60 @@
-# NEXUS — Python Sales Automation and HubSpot Workflows
+# NEXUS Sales Automation
 
-> AI-assisted B2B sales automation for lead discovery, lead enrichment, personalized outreach, CRM synchronization, follow-ups, and social content workflows.
+A Python toolkit for experimenting with lead discovery, outreach, follow-up and social content workflows, with a local Flask dashboard. Start with the offline preview to inspect a synthetic CSV without provider accounts or sending messages.
 
-[![Python](https://img.shields.io/badge/python-3.9%2B-3776AB.svg)](requirements.txt)
-[![Flask](https://img.shields.io/badge/Flask-dashboard-000000.svg)](app.py)
-[![AI](https://img.shields.io/badge/AI-Anthropic-compatible-6B4EFF.svg)](engine/pipeline.py)
-[![CRM](https://img.shields.io/badge/CRM-HubSpot-FF7A59.svg)](engine/pipeline.py)
+The project is a **prototype**. Live workflows can send email, modify HubSpot contacts and publish posts. They do not yet provide a complete approval workflow, suppression or unsubscribe handling, reliable duplicate prevention, or durable idempotency. Review and implement those controls for your use case before using real prospects or credentials.
 
-NEXUS is a Python sales automation workspace for B2B prospecting and outreach. It combines lead discovery, enrichment, ICP scoring, AI-assisted email personalization, HubSpot synchronization, follow-up scheduling, and social publishing behind a single master runner and a local Flask dashboard.
+## Try the offline preview
 
-## Choose a starting point
-
-Explore the [Flask dashboard](app.py), [lead and follow-up workflows](engine/),
-and [configuration example](.env.example). Start locally with sample data and
-review each integration before enabling email delivery or CRM updates.
-
-For shared development practices, use the [Engineering Standards handbook](https://github.com/AcadifySolution/engineering-standards).
-
-## Features
-
-| Capability           | Purpose                                                                       |
-| -------------------- | ----------------------------------------------------------------------------- |
-| Lead discovery       | Collect prospects from supported public sources and startup ecosystems        |
-| Lead enrichment      | Normalize prospect fields and enrich contact information                      |
-| ICP scoring          | Rank prospects against configurable ideal-customer criteria                   |
-| AI personalization   | Generate prospect-specific outreach using an LLM provider                     |
-| CRM sync             | Push qualified contacts and enrichment fields into HubSpot                    |
-| Email outreach       | Send initial outreach through SMTP                                            |
-| Follow-up automation | Manage scheduled follow-up touches                                            |
-| Social automation    | Generate and publish LinkedIn/Facebook content                                |
-| Dashboard            | Inspect leads, KPIs, configuration, execution status, calendar data, and logs |
-| Dry-run mode         | Preview automation without sending outreach or publishing posts               |
-
-## Architecture
-
-```text
-                         ┌─────────────────────┐
-                         │      run.py         │
-                         │    Master Runner    │
-                         └──────────┬──────────┘
-                                    │
-          ┌─────────────────────────┼─────────────────────────┐
-          │                         │                         │
-          ▼                         ▼                         ▼
- ┌─────────────────┐      ┌──────────────────┐      ┌──────────────────┐
- │ Lead Discovery  │      │ Outreach Pipeline│      │ Social / Followup│
- │ lead_scraper.py │      │    pipeline.py   │      │      engines      │
- └────────┬────────┘      └─────────┬────────┘      └────────┬─────────┘
-          │                         │                        │
-          ▼                         ▼                        ▼
-   data/leads.csv          AI + HubSpot + SMTP      calendar / tracker
-          │                         │                        │
-          └─────────────────────────┼────────────────────────┘
-                                    ▼
-                         ┌─────────────────────┐
-                         │    Flask Dashboard  │
-                         │       app.py        │
-                         └─────────────────────┘
-```
-
-## Project structure
-
-```text
-.
-├── app.py
-├── run.py
-├── engine/
-│   ├── followup_engine.py
-│   ├── lead_scraper.py
-│   ├── pipeline.py
-│   └── social_manager.py
-├── templates/
-│   └── index.html
-├── data/
-│   └── leads.csv
-├── NEXUS_SYSTEM_GUIDE.md
-├── requirements.txt
-├── pyproject.toml
-└── README.md
-```
-
-Runtime-generated files such as logs, calendars, trackers, and reports should remain local and are excluded from version control.
-
-## Quick start
-
-### 1. Create a virtual environment
+Use Python 3.11 or newer. From the project root:
 
 ```bash
+git clone https://github.com/AcadifySolution/Sales-Automation.git
+cd Sales-Automation
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python run.py --dry-run
 ```
 
-### 2. Configure environment variables
+The preview reads the included [`data/leads.csv`](data/leads.csv), a small **synthetic** dataset with reserved `.invalid` addresses. It prints a local summary without making network calls, sending email, changing a CRM, publishing or modifying files. It does not validate credentials or prove that a provider integration works.
 
-Create a local `.env` from the example template:
+To preview your own authorized CSV, keep it outside Git and pass it explicitly:
 
 ```bash
-cp .env.example .env
+python run.py --dry-run --leads data/leads.local.csv
 ```
 
-Never commit real API keys, passwords, access tokens, or SMTP credentials.
+`--leads` is a preview input; live engines use their configured default files. Do not add actual prospect data to tracked `data/leads.csv`. The current sample replaced prior real-looking records, but **previous public Git history still contains the old file**. Replacing the current file does not erase that history.
 
-### 3. Validate configuration
-
-Run a safe preview before any external action:
+## Use the local dashboard
 
 ```bash
-python3 run.py --dry-run
+python app.py
 ```
 
-### 4. Start the dashboard
+Open <http://127.0.0.1:5000> on the same machine. The dashboard is intended for local development, not a public-facing or multi-user deployment. Treat anyone with local access as potentially able to see prospect data and run actions. Review the dashboard's safeguards and your environment before entering credentials. Generated CSVs and logs can contain personal or business information; restrict access and apply your retention policy.
 
-```bash
-python3 app.py
-```
+## Workflow and live actions
 
-Open the local Flask dashboard in your browser.
+| Component | Entry point | What it can do in live mode |
+| --- | --- | --- |
+| Lead discovery | `engine/lead_scraper.py` | Request public-source and enrichment APIs; write the local leads file. |
+| Outreach | `engine/pipeline.py` | Use model-generated content, update HubSpot and send SMTP email. |
+| Follow-up | `engine/followup_engine.py` | Read delivery records and send follow-up email. |
+| Social | `engine/social_manager.py` | Generate content through a model provider or publish to connected social accounts. |
+| Dashboard | `app.py` | Display local state and start supported actions. |
 
-## Automation commands
+See the [system guide](NEXUS_SYSTEM_GUIDE.md) for commands, files and migration details. Use runner `--live` only for an explicitly intended live action, with reviewed data, recipients, credentials and provider permissions. Direct engine scripts may initiate actions independently, so the runner flag is not a security boundary. The flag acknowledges side effects; it does not establish that the workflow is safe or compliant. Preview the data and content, validate applicable consent and unsubscribe requirements, and verify outcomes through the relevant providers.
 
-```bash
-# Full workflow
-python3 run.py
+Model output is untrusted and may contain invented facts. Review all content against verified evidence before any external use. Do not include sensitive data in model requests without an approved basis and an understanding of provider handling and retention.
 
-# Individual stages
-python3 run.py --scrape-only
-python3 run.py --pipeline-only
-python3 run.py --social-only
-python3 run.py --followup-only
+## Configuration and development
 
-# Social setup
-python3 run.py --generate
-python3 run.py --clutch
-python3 run.py --schedule
+Copy [`.env.example`](.env.example) to `.env` only when configuring an integration. `ANTHROPIC_MODEL` selects the model; check current availability and pricing with the provider. Never commit real credentials, lead lists or provider responses. Keep `.env`, local lead files, logs and generated outputs access-controlled. See the [contribution instructions](CONTRIBUTING.md) for the test command and use [the security policy](SECURITY.md) to report security concerns privately.
 
-# Preview social workflow only
-python3 run.py --social-only --dry-run
-```
-
-`--dry-run` applies to the social workflow; it is not a global guarantee that other stages avoid external writes.
-
-Before using commands that send email, update CRM records, or publish social content, verify credentials, recipients, rate limits, and campaign content.
-
-## Environment configuration
-
-The system uses environment variables for integration settings. The exact variables are documented in [.env.example](.env.example).
-
-Typical integrations include:
-
-- Anthropic API for AI-assisted generation
-- HubSpot API for CRM synchronization
-- SMTP/Gmail for email delivery
-- Hunter.io for email enrichment
-- LinkedIn and Facebook APIs for social publishing
-- Product Hunt and startup/public-source discovery
-
-## Security model
-
-This repository is intended to keep credentials out of source control and avoid exposing them through the dashboard.
-
-Security controls include:
-
-- `.env` exclusion through `.gitignore`
-- masked sensitive configuration values in the dashboard
-- dry-run support for operational testing
-- explicit integration configuration
-- exception handling around external API calls
-
-Treat generated prospect and outreach data as business data. Apply appropriate access controls, retention practices, consent requirements, and provider terms before production use.
-
-## Operational safeguards
-
-Sales automation can create external side effects. A production deployment should additionally establish:
-
-- sending limits and rate limits
-- suppression / unsubscribe handling
-- duplicate-lead protection
-- campaign approval before publishing
-- audit trails for externally visible actions
-- retry and idempotency controls
-- secrets management outside developer workstations
-- monitoring and alerting
-- backup and recovery procedures
-
-## Responsible AI usage
-
-AI-generated outreach should be reviewed before production use. The model should assist with personalization rather than inventing customer facts, guarantees, testimonials, or claims.
-
-For AI-assisted sales workflows:
-
-1. Ground personalization in verified lead data.
-2. Do not fabricate company details or customer relationships.
-3. Review generated content before sending.
-4. Keep sensitive data out of prompts unless explicitly required and appropriately protected.
-5. Maintain provider-specific policies and limits.
-6. Record important failures and corrections.
-
-## Documentation
-
-- [NEXUS System Guide](NEXUS_SYSTEM_GUIDE.md) — detailed workflow and architecture notes
-- [Environment template](.env.example) — required configuration shape
-- [Security Policy](SECURITY.md) — security reporting and handling
-- [Contributing Guide](CONTRIBUTING.md) — development workflow
+The [GitHub workflow](.github/workflows/quality.yml) runs the checks defined in this repository. A successful test does not establish live-provider behavior, deliverability, privacy compliance or production readiness. No live integration is needed for the offline preview.
 
 ## License
 
-See repository licensing terms (no standalone LICENSE file is included) for the applicable licensing terms.
-
----
-
-NEXUS Sales Automation is maintained by Acadify Solution as an evolving automation project. Evaluate integrations, compliance requirements, deliverability, and provider policies before production deployment.
+There is no standalone `LICENSE` in this repository. Public availability alone does not grant permission to copy, adapt or redistribute the project; ask the owner about reuse terms.
