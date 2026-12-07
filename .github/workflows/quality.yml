@@ -29,6 +29,11 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
+      - name: Setup Node.js for dashboard rendering tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
 
@@ -38,7 +43,7 @@ jobs:
       - name: Import smoke test
         run: python -c "import app; import engine.pipeline; import engine.lead_scraper; import engine.followup_engine; import engine.social_manager"
 
-      - name: Import regression tests
+      - name: Offline workflow and dashboard tests
         run: python -m unittest discover -s tests -v
 
       - name: Check required configuration files

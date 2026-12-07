@@ -80,7 +80,7 @@ CALENDLY_LINK         = os.getenv("CALENDLY_LINK", "https://calendly.com/demo")
 CALENDAR_FILE         = ROOT / "data" / "content_calendar.csv"
 CLUTCH_TEMPLATES_FILE = ROOT / "content" / "clutch_templates.txt"
 
-CLAUDE_MODEL          = "claude-3-5-sonnet-20241022"
+CLAUDE_MODEL          = "claude-sonnet-4-6"
 POSTS_PER_PLATFORM    = 30  # 30 days of content
 
 HEADERS = {"User-Agent": "NexusSocialManager/1.0"}
@@ -94,16 +94,16 @@ HEADERS = {"User-Agent": "NexusSocialManager/1.0"}
 CONTENT_PILLARS = [
     {
         "pillar": "Cost Arbitrage Education",
-        "description": "Educate US startup founders on India resourcing math: $15/hr vs $150/hr, same quality.",
+        "description": "Discuss ways to evaluate staffing options. Use verified information or placeholders.",
         "platforms": ["linkedin", "facebook"],
         "tone": "data-driven, confident, non-pushy",
         "cta": "Book a free team assessment call",
     },
     {
         "pillar": "Build-in-India Success Stories",
-        "description": "Case studies of US companies scaling engineering with India teams. No names, metrics only.",
+        "description": "Discuss an illustrative architecture; label it hypothetical unless verified evidence is provided.",
         "platforms": ["linkedin", "clutch"],
-        "tone": "proof-based, specific metrics (e.g. shipped 3 features in 6 weeks at 40% of US cost)",
+        "tone": "specific and evidence-led; no invented metrics",
         "cta": "See how we work",
     },
     {
@@ -129,7 +129,7 @@ CONTENT_PILLARS = [
     },
     {
         "pillar": "Client Wins & Proof",
-        "description": "Celebrating project deliveries, Clutch reviews, client testimonials. Social proof engine.",
+        "description": "Discuss how to assess evidence for project outcomes; do not invent client proof.",
         "platforms": ["linkedin", "facebook", "clutch"],
         "tone": "celebratory but humble, specific",
         "cta": "Read our Clutch reviews",
@@ -156,24 +156,10 @@ PLATFORM_GUIDELINES = {
 
 
 def build_content_system_prompt() -> str:
-    return f"""You are the content strategist and ghostwriter for {COMPANY_NAME}, 
-an India-based software development and AI data engineering company led by {SENDER_NAME} ({FOUNDER_TITLE}).
+    return f"""Write a draft for {COMPANY_NAME}. Use only facts supplied in the request.
+Never invent clients, testimonials, results, staffing, pricing, certifications, delivery dates or relationships.
+Mark missing facts as placeholders. Draft for human review; do not imply publication or verification."""
 
-Company facts:
-- Based in India, serving US startups and agencies
-- Core services: custom AI systems, data pipelines, full-stack development, automation
-- Pricing model: India market rates (10–15x cheaper than US), US clients bill their own clients at US rates
-- Team: senior Indian engineers (5–12 yrs experience), small & agile
-- Mission: Be the invisible engineering backbone for ambitious US startups
-
-Target audience: 
-- US startup founders (seed to Series B) building products
-- US digital agencies / service companies looking for dev partners
-- CTOs and VPs Engineering with capacity gaps
-
-Voice: Confident, direct, founder-authentic. Not corporate. Not salesy. Peer-to-peer.
-Never say: "I hope this finds you well", "synergy", "leverage", "deep dive".
-Always be: specific, opinionated, human."""
 
 
 def generate_post(
@@ -208,7 +194,7 @@ IMPORTANT:
 
     try:
         response = claude.messages.create(
-            model=CLAUDE_MODEL,
+            model=os.getenv("ANTHROPIC_MODEL", CLAUDE_MODEL),
             max_tokens=600,
             system=build_content_system_prompt(),
             messages=[{"role": "user", "content": prompt}],
@@ -354,7 +340,9 @@ def post_to_linkedin(text: str, dry_run: bool = False) -> Optional[str]:
             timeout=15,
         )
         resp.raise_for_status()
-        post_id = resp.headers.get("x-restli-id", resp.json().get("id", ""))
+        post_id = resp.headers.get("x-restli-id")
+        if not post_id:
+            post_id = resp.json().get("id", "")
         log.info(f"   ✅  LinkedIn posted → {post_id}")
         return post_id
 
@@ -426,12 +414,7 @@ def generate_clutch_content(claude: anthropic.Anthropic) -> Dict:
     profile_prompt = f"""Write a professional Clutch.co company profile for {COMPANY_NAME}.
 
 Context:
-- India-based software development and AI engineering company
-- Serving US startups and agencies as a white-label engineering partner
-- Core services: AI system development, data pipelines, full-stack web/mobile, automation
-- Team: 5–15 senior engineers, 5–12 years experience
-- Pricing: India market rates (transparent, honest)
-- Track record: [X] projects delivered, [Y] clients across US
+- Company details, services, staffing, pricing and track record: [INSERT VERIFIED DETAILS]
 
 Sections to write (clearly labeled):
 1. COMPANY OVERVIEW (250 words max) — for Clutch main description
@@ -446,7 +429,7 @@ No fluff. Lead with outcomes, not process."""
 
     review_request_prompt = f"""Write 3 different email templates for requesting Clutch reviews from past clients.
 
-Context: We are {COMPANY_NAME}, an India-based dev company. Our US clients are founders, CTOs, agency owners.
+Context: We are {COMPANY_NAME}. Use [CLIENT ROLE] and [PROJECT] placeholders until verified.
 Each template should:
 - Be short (5-7 lines max)
 - Reference the specific project type (use [PROJECT NAME] placeholder)
@@ -458,7 +441,7 @@ Format: Label each as TEMPLATE A, TEMPLATE B, TEMPLATE C."""
 
     try:
         profile_resp = claude.messages.create(
-            model=CLAUDE_MODEL,
+            model=os.getenv("ANTHROPIC_MODEL", CLAUDE_MODEL),
             max_tokens=1200,
             system=build_content_system_prompt(),
             messages=[{"role": "user", "content": profile_prompt}],
@@ -469,7 +452,7 @@ Format: Label each as TEMPLATE A, TEMPLATE B, TEMPLATE C."""
         time.sleep(2)
 
         review_resp = claude.messages.create(
-            model=CLAUDE_MODEL,
+            model=os.getenv("ANTHROPIC_MODEL", CLAUDE_MODEL),
             max_tokens=800,
             system=build_content_system_prompt(),
             messages=[{"role": "user", "content": review_request_prompt}],
@@ -542,6 +525,13 @@ def publish_todays_posts(dry_run: bool = False) -> None:
             continue
         if row["Status"] not in ("Scheduled",):
             continue
+        try:
+            scheduled_time = datetime.strptime(row["Time"].strip(), "%H:%M").time()
+        except (ValueError, KeyError, AttributeError):
+            log.warning("Skipping post with invalid or missing local scheduled time")
+            continue
+        if scheduled_time > datetime.now().time():
+            continue
 
         platform = row["Platform"].lower()
         text = row["Post Content"]
@@ -558,6 +548,11 @@ def publish_todays_posts(dry_run: bool = False) -> None:
             posted_count += 1
 
         time.sleep(2)
+
+    # A preview must not modify the calendar.
+    if dry_run:
+        log.info("Preview complete; calendar unchanged")
+        return
 
     # Save updated calendar
     with open(CALENDAR_FILE, "w", newline="", encoding="utf-8") as f:
@@ -632,6 +627,8 @@ def main() -> None:
         help="Preview posts without actually posting (safe testing mode)",
     )
     args = parser.parse_args()
+    if args.dry_run and (args.generate or args.clutch or args.schedule):
+        parser.error("--dry-run supports --publish-today only; generation and scheduling are not offline previews")
 
     print("\n" + "═" * 60)
     print("  📱  NEXUS SOCIAL MANAGER  ·  STARTING")

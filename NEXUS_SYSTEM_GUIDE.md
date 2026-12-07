@@ -1,118 +1,53 @@
-# NEXUS Sales Engine — System Guide
-### Automated B2B Lead Enrichment, CRM Sync, Email Outreach & Social Posting
-**Designed for:** White-label resourcing model targeting US startups/agencies at Indian pricing.
+# NEXUS system guide
 
----
+This guide describes the toolkit's intended local workflow and its externally visible operations. Use synthetic data for experiments. The project is a prototype and does not establish compliance or safe delivery for real campaigns.
 
-## 📁 Organized Folder Structure
+## Data flow
 
-We have simplified the project directory to keep the root level clean and dashboard-friendly:
+1. The lead discovery module can request external sources and write `data/leads.csv`.
+2. The outreach pipeline reads leads, may send lead context to a model provider, can update HubSpot and can send SMTP email; it writes a local report.
+3. The social module can generate a calendar or profile draft through a model provider and can publish content through configured social APIs.
+4. The follow-up module reads a local report or tracker and can send further email. The dashboard displays local data, logs and workflow status.
 
-```
-Sales Automation/
-├── run.py                 ← 🚀 Master Runner (All commands start here)
-├── .env                   ← 🔐 Credentials Database (The only file you edit)
-├── requirements.txt       ← 📦 Python Packages List
-├── README.md              ← 📖 Technical Readme
-├── NEXUS_SYSTEM_GUIDE.md  ← 📖 Business & Flow Guide (This file)
-│
-├── engine/                ← ⚙️ Core Modules (No need to edit)
-│   ├── lead_scraper.py      - Scrapes startup leads (HN, YC, ProductHunt)
-│   ├── pipeline.py          - Claude personalization + HubSpot sync + SMTP email
-│   ├── social_manager.py    - Creates and publishes LinkedIn + FB posts
-│   └── followup_engine.py   - Automated 5-touch drip follow-up emails
-│
-├── data/                  ← 📊 Data Sheets (Check here for results)
-│   ├── leads.csv            - Scraped and enriched target prospects
-│   ├── pipeline_report.csv  - Initial cold email delivery reports
-│   ├── content_calendar.csv - Generated 30-day social posting calendar
-│   └── followup_tracker.csv - Day-by-day followup logs
-│
-├── logs/                  ← 📝 Logs (For troubleshooting)
-│   ├── scraper.log
-│   ├── pipeline.log
-│   ├── social.log
-│   └── followup.log
-│
-└── content/               ← 📝 Content Output
-    ├── clutch_profile.txt       - Clutch profile descriptions
-    └── clutch_review_requests.txt - Email templates for client reviews
-```
+All integrations depend on valid credentials, provider permissions, API compatibility and network access. These steps do not guarantee delivery, data accuracy or provider availability. External requests can incur provider costs.
 
----
+## Preview first
 
-## 🔄 How the Data Flows
-
-When you run the master orchestration script, data flows dynamically between modules:
-
-```
-  Step 1: Discover               Step 2: Outreach              Step 3: Social               Step 4: Follow-up
- ┌────────────────┐             ┌────────────────┐            ┌────────────────┐           ┌────────────────┐
- │  lead_scraper  │             │    pipeline    │            │ social_manager │           │followup_engine │
- └───────┬────────┘             └───────┬────────┘            └───────┬────────┘           └───────┬────────┘
-         │                              │                             │                            │
-   Scrapes US startups            Uses Claude to                Generates 30-day             Checks tracker sheet
-   hiring online.                 personalize emails.           social calendar.             for active leads.
-         │                              │                             │                            │
-   Scores ICP fit                 Syncs contact details         Publishes today's            Auto-sends next drip
-   on 0-100 scale.                to HubSpot CRM.               scheduled posts.             if Day 3/7/10/14
-         │                              │                             │                            │
-         ▼                              ▼                             ▼                            ▼
-  data/leads.csv          data/pipeline_report.csv        data/content_calendar.csv    data/followup_tracker.csv
-```
-
----
-
-## 🚀 How to Run the System
-
-All tasks are managed via the master runner `run.py` from the root folder.
-
-### 1. Daily Production Run
-Execute all steps (Scrape → Email Outreach → Social Posting → Drip Followups):
 ```bash
-python3 run.py
+python run.py --dry-run
+python run.py --dry-run --leads data/leads.local.csv
 ```
 
-### 2. Run Specific Workflows
-If you want to run only one step of the pipeline:
-* **Lead Discovery Only:**
-  ```bash
-  python3 run.py --scrape-only
-  ```
-* **Initial Cold Emails Only:** (uses prospects already in `data/leads.csv`)
-  ```bash
-  python3 run.py --pipeline-only
-  ```
-* **Social Posting Only:** (posts today's scheduled content)
-  ```bash
-  python3 run.py --social-only
-  ```
-* **Follow-up Drips Only:** (sends scheduled follow-ups to active leads)
-  ```bash
-  python3 run.py --followup-only
-  ```
-* **Dry Run Preview:** (safe mode — prints outputs without sending emails or posting to APIs)
-  ```bash
-  python3 run.py --dry-run
-  ```
+The first command reads the checked-in synthetic `data/leads.csv`; the second reads your chosen local CSV. Preview does not contact model, discovery, CRM, SMTP or social services and does not write or advance local reports, calendars or trackers. It is a local inspection of input data, not a provider connection check or a realistic model-generated message.
 
----
+`--leads` is a preview-only input; live engines use their configured default files. Keep your own lead list in an access-controlled file and do not commit it. **The checked-in `data/leads.csv` is tracked even if a broad Git ignore rule exists.** Do not replace it with real prospect data. Generated `data/*.csv` files other than the synthetic sample and `logs/` are excluded from new commits, but Git ignore rules do not protect already tracked files.
 
-## 🛠️ Built-in Robustness & Fail-Safes
+The current sample contains only synthetic reserved `.invalid` addresses. Earlier public Git history still contains previous real-looking lead records: replacing the file on the latest branch does not remove historical copies. Coordinate any historical cleanup through the repository owner and appropriate GitHub procedures.
 
-To ensure that the system runs smoothly without technical crashes, several fail-safes are integrated directly:
+## Live mode and migration
 
-### 1. HubSpot Sync Fallback Retry
-* **The Problem:** Standard HubSpot accounts do not have the custom field `ai_personalized_pitch`. A standard integration would crash the sync.
-* **The Fail-safe:** If the pipeline detects that the custom field doesn't exist, it prints instructions on how to create it, strips it from the payload, and automatically retries. The contact is successfully saved to your CRM on standard fields (First Name, Last Name, Email, Company, Job Title) rather than failing.
+The runner requires `--live` for live operations. Direct engine scripts can initiate external actions independently; do not treat the runner flag as an authorization boundary for them. Before enabling any live operation, verify recipient authorization and suppression, applicable provider and legal requirements, intended content, credentials, rate and spend limits, access controls, a recovery procedure, and an explicit human review appropriate to the risk. The current prototype has no comprehensive approval or unsubscribe/suppression workflow and does not guarantee deduplication or idempotency. Do not use it for real outreach until the missing controls are implemented and independently assessed.
 
-### 2. Case-Insensitive Header Normalization
-* **The Problem:** Manual edits to `leads.csv` can lead to key changes (e.g. `first_name` or `email address` instead of `First Name` or `Email`), crashing typical CSV parsers.
-* **The Fail-safe:** The loaders dynamically map common synonym variations to standard fields, meaning the pipeline handles manual formatting changes safely.
+```bash
+# Only use after reviewing the input, recipients and configuration.
+python run.py --live --scrape-only
+python run.py --live --pipeline-only
+python run.py --live --followup-only
+python run.py --live --social-only
+```
 
-### 3. Safe ICP Sorting
-* **The Problem:** Leads from static lists or fallbacks might have blank or invalid scores, causing sort exceptions.
-* **The Fail-safe:** Safe-casting guarantees blank scores default to `0` and sorts them without errors.
+A full `python run.py --live` can execute multiple external stages. Individual stages can produce side effects even if a later stage fails. The scraper may replace its output file; back up authorized local data before running it. Inspect the runner's help for other live modes and provider prerequisites.
 
-### 4. Exponential Backoff & Retry
-* All Claude API calls, SMTP connections, and Graph API requests are structured with a 3× retry loop and exponential backoff to handle transient network hiccups cleanly.
+**Migration:** Previous versions treated `--dry-run` as a social-only option despite broader help text, and bare runner commands could start live actions. Upgrade to this version before depending on the offline preview, and update scripts and schedules to make any intended live execution explicit with `--live`. Review each existing automation and local data path; the change does not retrofit campaign approval, suppression or exactly-once behavior.
+
+## Configuration and generated files
+
+Copy `.env.example` to `.env` only when configuring integrations. Set only the credentials and options needed for the selected action. Secrets and prospect data should remain outside version control and be limited to authorized users. The included sample is not a real campaign.
+
+Local reports, calendars, follow-up trackers, content drafts and logs may contain personal information or generated claims. Restrict their access, review their content and determine retention/deletion policies for your use case. Never rely on model output as proof of a customer result, client relationship, certification or other factual claim.
+
+## Dashboard scope
+
+The dashboard is a local development interface. Do not expose it to the internet or a shared network, or use it as a multi-user application without a separate security and access-control review. A local browser session and masked display values are not a substitute for authentication, authorization, CSRF protection or secret management.
+
+For installation and the first offline run, see [README.md](README.md); for tests and contribution instructions, see [CONTRIBUTING.md](CONTRIBUTING.md).
